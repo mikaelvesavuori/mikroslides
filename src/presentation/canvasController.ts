@@ -45,6 +45,7 @@ type RenderOptions = {
 
 export type CanvasControllerOptions = {
   canvas: HTMLElement;
+  clearPendingHistorySnapshot: () => void;
   closeContextMenu: () => void;
   documentRef: Document;
   flushHistorySnapshot: () => void;
@@ -75,6 +76,8 @@ export function createCanvasController(options: CanvasControllerOptions) {
   let editingTextElementId: string | null = null;
   let ignoreNextCanvasClick = false;
   let textEditPointerId: number | null = null;
+  let historyStagedVersion: number | null = null;
+  let dragHistoryStaged = false;
 
   function selectElementFromInteraction(elementId: string, multiSelect: boolean) {
     options.selectElements(
@@ -129,6 +132,7 @@ export function createCanvasController(options: CanvasControllerOptions) {
     options.selectElements([elementId]);
     editingTextElementId = elementId;
     options.stageHistory();
+    historyStagedVersion = options.getDeck()?.version ?? null;
     options.renderCanvas();
     options.renderInspector();
     options.windowRef.setTimeout(() => {
@@ -148,7 +152,13 @@ export function createCanvasController(options: CanvasControllerOptions) {
     }
 
     editingTextElementId = null;
-    options.flushHistorySnapshot();
+    if (historyStagedVersion !== null && options.getDeck()?.version === historyStagedVersion) {
+      // Nothing was typed; drop the staged snapshot instead of pushing a no-op entry.
+      options.clearPendingHistorySnapshot();
+    } else {
+      options.flushHistorySnapshot();
+    }
+    historyStagedVersion = null;
   }
 
   function startSelectionMarquee(event: PointerEvent) {
@@ -276,6 +286,8 @@ export function createCanvasController(options: CanvasControllerOptions) {
       }
 
       if (textEditPointerId !== null) {
+        // A pointer is down inside the editor (e.g. selecting text); don't finish editing.
+        // Pointer capture ensures the matching pointerup still arrives to clear this.
         return;
       }
 
@@ -305,6 +317,8 @@ export function createCanvasController(options: CanvasControllerOptions) {
             ?.focus();
         }
         textEditPointerId = event.pointerId;
+        // Capture the pointer so pointerup is delivered even if released outside the window.
+        trySetPointerCapture(options.canvas, event.pointerId);
         return;
       }
 
@@ -376,7 +390,6 @@ export function createCanvasController(options: CanvasControllerOptions) {
         ? event.metaKey || event.ctrlKey
         : multiSelect;
       selectElementFromInteraction(action.element.id, selectionMultiSelect);
-      options.stageHistory();
       let selectedElementsForDrag = options.getSelectedElements();
 
       if (event.altKey && action.mode === "move") {
@@ -385,6 +398,8 @@ export function createCanvasController(options: CanvasControllerOptions) {
           ? duplicateElementsInPlaceInActiveSlide(deck, options.getSelectedElementIds())
           : null;
         if (duplicated) {
+          options.stageHistory();
+          dragHistoryStaged = true;
           options.setDeck(duplicated.deck);
           options.selectElements(duplicated.selectedElementIds);
           selectedElementsForDrag = options.getSelectedElements();
@@ -408,6 +423,7 @@ export function createCanvasController(options: CanvasControllerOptions) {
         mode: action.mode,
         selectedElements: selectedElementsForDrag,
       });
+      dragHistoryStaged = false;
       trySetPointerCapture(options.canvas, event.pointerId);
       options.renderCanvas();
       options.renderInspector();
@@ -464,6 +480,11 @@ export function createCanvasController(options: CanvasControllerOptions) {
 
       if (!dragState) {
         return;
+      }
+
+      if (!dragHistoryStaged) {
+        options.stageHistory();
+        dragHistoryStaged = true;
       }
 
       options.updateSelectedElementGeometry(

@@ -11,6 +11,12 @@ export default defineConfig({
       reportsDirectory: "coverage",
       include: ["src/**/*.ts"],
       exclude: ["**/interfaces/*.ts", "src/**/index.ts", "src/presentation/main.ts"],
+      thresholds: {
+        statements: 60,
+        branches: 60,
+        functions: 65,
+        lines: 60,
+      },
     },
   },
 });

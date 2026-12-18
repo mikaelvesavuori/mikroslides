@@ -162,7 +162,7 @@
             "italic": { "type": "boolean" },
             "align": { "enum": ["left", "center", "right"] },
             "verticalAlign": { "enum": ["top", "center", "bottom"] },
-            "listStyle": { "enum": ["none", "bullet"] }
+            "listStyle": { "enum": ["none", "bullet", "numbered"] }
           }
         }
       ]
@@ -205,7 +205,7 @@
             "italic": { "type": "boolean" },
             "align": { "enum": ["left", "center", "right"] },
             "verticalAlign": { "enum": ["top", "center", "bottom"] },
-            "listStyle": { "enum": ["none", "bullet"] }
+            "listStyle": { "enum": ["none", "bullet", "numbered"] }
           }
         }
       ]

@@ -5,6 +5,7 @@ docs/.astro
 docs/dist
 docs/node_modules
 .wrangler
+.dev.vars
 .env
 .env.*
 *.log
@@ -18,3 +19,4 @@ sbom.json
 oss-licenses.txt
 grype-report.json
 grant-report.txt
+.husky/_

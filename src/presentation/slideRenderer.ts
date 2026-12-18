@@ -51,7 +51,7 @@ export function renderTextEditingOverlay(
     const textStyle = textStyleForElement(element, options);
     return `
       <div class="text-edit-overlay" data-text-edit-overlay="true" style="${escapeAttribute(baseStyle)}">
-        <div class="slide-text" data-list-style="${element.listStyle}" data-align="${element.align}" data-valign="${element.verticalAlign}" style="${escapeAttribute(textStyle)}">
+        <div class="slide-text" data-list-style="${escapeAttribute(element.listStyle)}" data-align="${escapeAttribute(element.align)}" data-valign="${escapeAttribute(element.verticalAlign)}" style="${escapeAttribute(textStyle)}">
           <div class="slide-text-content" data-text-editor="${escapeAttribute(element.id)}" contenteditable="plaintext-only" spellcheck="true">${renderTextElementContent(element)}</div>
         </div>
       </div>
@@ -61,7 +61,7 @@ export function renderTextEditingOverlay(
   const textStyle = textStyleForElement(element, options);
   return `
     <div class="text-edit-overlay" data-text-edit-overlay="true" style="${escapeAttribute(baseStyle)}">
-      <div class="slide-shape-label slide-text" data-list-style="${element.listStyle}" data-align="${element.align}" data-valign="${element.verticalAlign}" style="${escapeAttribute(textStyle)}">
+      <div class="slide-shape-label slide-text" data-list-style="${escapeAttribute(element.listStyle)}" data-align="${escapeAttribute(element.align)}" data-valign="${escapeAttribute(element.verticalAlign)}" style="${escapeAttribute(textStyle)}">
         <div class="slide-text-content" data-text-editor="${escapeAttribute(element.id)}" contenteditable="plaintext-only" spellcheck="true">${renderTextElementContent(element)}</div>
       </div>
     </div>
@@ -109,7 +109,7 @@ export function renderSlideElement(
 
   if (element.kind === "text") {
     const style = textStyleForElement(element, options);
-    body = `<div class="slide-text" data-list-style="${element.listStyle}" data-align="${element.align}" data-valign="${element.verticalAlign}" style="${escapeAttribute(style)}"><div class="slide-text-content">${renderTextElementContent(element)}</div></div>`;
+    body = `<div class="slide-text" data-list-style="${escapeAttribute(element.listStyle)}" data-align="${escapeAttribute(element.align)}" data-valign="${escapeAttribute(element.verticalAlign)}" style="${escapeAttribute(style)}"><div class="slide-text-content">${renderTextElementContent(element)}</div></div>`;
   }
 
   if (element.kind === "shape") {
@@ -136,7 +136,7 @@ export function renderSlideElement(
   }
 
   return `
-    <div class="slide-element" data-element-id="${escapeAttribute(element.id)}" data-kind="${element.kind}" data-locked="${element.locked}" data-selected="${selectedAttr}" data-editing="${editingAttr}" style="${escapeAttribute(baseStyle)}">
+    <div class="slide-element" data-element-id="${escapeAttribute(element.id)}" data-kind="${escapeAttribute(element.kind)}" data-locked="${element.locked}" data-selected="${selectedAttr}" data-editing="${editingAttr}" style="${escapeAttribute(baseStyle)}">
       ${body}
       ${handles}
     </div>
@@ -153,7 +153,7 @@ function textStyleForElement(
     `--font-weight:${element.fontWeight}`,
     `--font-style:${element.italic ? "italic" : "normal"}`,
     `--line-height:${element.lineHeight}`,
-    `--text-align:${element.align}`,
+    `--text-align:${escapeAttribute(element.align)}`,
     `--element-font:${options.resolveFontStack?.(element.fontFamily) ?? defaultFontStack}`,
   ].join(";");
 }
@@ -180,7 +180,7 @@ function renderShapeElementBody(
       isNonePaint(element.stroke) || element.strokeWidth <= 0
         ? ""
         : `<span class="slide-shape-line" aria-hidden="true"></span>${renderLineArrowHeads(element.arrowHead)}`;
-    return `<div class="slide-shape slide-line-shape" data-shape="${element.shape}" style="${escapeAttribute(style)}" aria-hidden="true">${line}</div>${label}`;
+    return `<div class="slide-shape slide-line-shape" data-shape="${escapeAttribute(element.shape)}" style="${escapeAttribute(style)}" aria-hidden="true">${line}</div>${label}`;
   }
 
   const rect = { x: 0, y: 0, width: 100, height: 100 };
@@ -190,7 +190,7 @@ function renderShapeElementBody(
     ? `<path class="slide-shape-decoration" d="${escapeAttribute(pathCommandsToSvg(decorationPath))}" />`
     : "";
 
-  return `<svg class="slide-shape" data-shape="${element.shape}" viewBox="0 0 100 100" preserveAspectRatio="none" style="${escapeAttribute(style)}" aria-hidden="true"><path class="slide-shape-fill" d="${escapeAttribute(path)}" />${decoration}</svg>${label}`;
+  return `<svg class="slide-shape" data-shape="${escapeAttribute(element.shape)}" viewBox="0 0 100 100" preserveAspectRatio="none" style="${escapeAttribute(style)}" aria-hidden="true"><path class="slide-shape-fill" d="${escapeAttribute(path)}" />${decoration}</svg>${label}`;
 }
 
 function renderLineArrowHeads(arrowHead: ShapeArrowHead) {
@@ -222,7 +222,7 @@ function renderShapeLabel(
   }
 
   const style = textStyleForElement(element, options);
-  return `<div class="slide-shape-label slide-text" data-list-style="${element.listStyle}" data-align="${element.align}" data-valign="${element.verticalAlign}" style="${escapeAttribute(style)}"><div class="slide-text-content">${renderTextElementContent(element)}</div></div>`;
+  return `<div class="slide-shape-label slide-text" data-list-style="${escapeAttribute(element.listStyle)}" data-align="${escapeAttribute(element.align)}" data-valign="${escapeAttribute(element.verticalAlign)}" style="${escapeAttribute(style)}"><div class="slide-text-content">${renderTextElementContent(element)}</div></div>`;
 }
 
 export function renderTextElementContent(element: TextSlideElement | ShapeSlideElement) {

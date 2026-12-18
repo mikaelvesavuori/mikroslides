@@ -56,6 +56,24 @@ describe("keyboard shortcuts", () => {
     expect(shortcut({ key: "y", ctrlKey: true })?.kind).toBe("redo");
   });
 
+  it("protects native text undo and redo while typing", () => {
+    const areas = [
+      { tagName: "TEXTAREA" } as unknown as EventTarget,
+      { tagName: "INPUT" } as unknown as EventTarget,
+      { tagName: "DIV", isContentEditable: true } as unknown as EventTarget,
+    ];
+
+    for (const target of areas) {
+      expect(shortcut({ key: "z", metaKey: true, target })).toBeNull();
+      expect(shortcut({ key: "z", metaKey: true, shiftKey: true, target })).toBeNull();
+      expect(shortcut({ key: "y", ctrlKey: true, target })).toBeNull();
+    }
+
+    expect(shortcut({ key: "z", metaKey: true })?.kind).toBe("undo");
+    expect(shortcut({ key: "z", metaKey: true, shiftKey: true })?.kind).toBe("redo");
+    expect(shortcut({ key: "y", ctrlKey: true })?.kind).toBe("redo");
+  });
+
   it("protects native text copy and cut while typing", () => {
     const target = { tagName: "TEXTAREA" } as unknown as EventTarget;
 

@@ -26,6 +26,7 @@ export async function waitForServer(url) {
       if (response.ok) {
         return;
       }
+      await delay(125);
     } catch {
       await delay(125);
     }
@@ -40,6 +41,20 @@ export function startStaticServer(port) {
   }
 
   return spawn("npx", ["http-server", "dist", "-a", smokeHost, "-p", String(port), "-c-1"], {
+    detached: true,
     stdio: "ignore",
   });
+}
+
+export function stopStaticServer(server) {
+  if (!server?.pid) {
+    return;
+  }
+
+  try {
+    // Negative pid kills the whole process group, including the http-server child of npx.
+    process.kill(-server.pid, "SIGINT");
+  } catch {
+    server.kill("SIGINT");
+  }
 }

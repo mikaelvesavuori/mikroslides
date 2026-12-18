@@ -9,6 +9,7 @@ import type {
   MikroAssetRecord,
   MikroDeckExport,
   MikroDeckRecord,
+  MikroDeckSnapshot,
   MikroFontRecord,
   MikroPortableAsset,
   MikroPortableDeckExport,
@@ -20,7 +21,7 @@ import type {
   TextFontFamily,
   TextListStyle,
 } from "../../interfaces/index.js";
-import { createId, nowIso } from "../../shared/index.js";
+import { createId, nowIso, sanitizeRemoteFontUrl } from "../../shared/index.js";
 
 export type DeckImportEnvelope = {
   deck: MikroDeckRecord;
@@ -108,7 +109,7 @@ function readFontRecord(value: unknown): MikroFontRecord | null {
     family: readString(value.family, label).slice(0, 80),
     assetId: typeof value.assetId === "string" && value.assetId ? value.assetId : null,
     mediaType: typeof value.mediaType === "string" && value.mediaType ? value.mediaType : null,
-    remoteUrl: typeof value.remoteUrl === "string" && value.remoteUrl ? value.remoteUrl : null,
+    remoteUrl: sanitizeRemoteFontUrl(value.remoteUrl),
     createdAt: readString(value.createdAt, now),
     updatedAt: readString(value.updatedAt, now),
   };
@@ -257,6 +258,52 @@ function readSlide(value: unknown, index: number): MikroSlideRecord | null {
   };
 }
 
+function readSnapshot(value: unknown, index: number): MikroDeckSnapshot | null {
+  if (!isObject(value) || !Array.isArray(value.slides)) {
+    return null;
+  }
+
+  const now = nowIso();
+  const slides = value.slides
+    .map(readSlide)
+    .filter((slide): slide is MikroSlideRecord => Boolean(slide));
+
+  if (slides.length === 0) {
+    return null;
+  }
+
+  const activeSlideId = readString(value.activeSlideId, slides[0].id);
+  const reason =
+    value.reason === "manual" || value.reason === "autosave" || value.reason === "import"
+      ? value.reason
+      : "manual";
+
+  return {
+    id: readString(value.id, createId("snapshot")),
+    deckId: readString(value.deckId, ""),
+    title: readString(value.title, `Snapshot ${index + 1}`),
+    slides,
+    fonts: readFonts(value.fonts),
+    activeSlideId: slides.some((slide) => slide.id === activeSlideId)
+      ? activeSlideId
+      : slides[0].id,
+    aspectRatio: readAspectRatio(value.aspectRatio),
+    theme: isObject(value.theme) ? { ...defaultDeckTheme, ...value.theme } : defaultDeckTheme,
+    createdAt: readString(value.createdAt, now),
+    reason,
+  };
+}
+
+function readSnapshots(value: unknown): MikroDeckSnapshot[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value
+    .map(readSnapshot)
+    .filter((snapshot): snapshot is MikroDeckSnapshot => Boolean(snapshot));
+}
+
 function readDeckRecord(value: unknown): MikroDeckRecord {
   if (!isObject(value) || !Array.isArray(value.slides)) {
     throw new Error("MikroSlides deck data is missing required slides.");
@@ -287,12 +334,25 @@ function readDeckRecord(value: unknown): MikroDeckRecord {
     updatedAt: readString(value.updatedAt, now),
     lastSavedAt: typeof value.lastSavedAt === "string" ? value.lastSavedAt : null,
     version: readNumber(value.version, 1),
-    snapshots: [],
+    snapshots: readSnapshots(value.snapshots),
   };
 }
 
+const maxImportCharacters = 50_000_000; // ~50 MB of text; far above any legitimate deck
+
 export function readExportEnvelope(text: string): DeckImportEnvelope {
-  const parsed: unknown = JSON.parse(text);
+  if (text.length > maxImportCharacters) {
+    throw new Error("This file is too large to import.");
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(
+      "This file is not valid JSON. MikroSlides imports its JSON deck format or a Markdown outline.",
+    );
+  }
   if (!isObject(parsed)) {
     throw new Error("Invalid MikroSlides file.");
   }
@@ -325,6 +385,10 @@ function looksLikeJson(text: string) {
 }
 
 export function readDeckImportEnvelope(text: string, sourceName?: string): DeckImportEnvelope {
+  if (text.length > maxImportCharacters) {
+    throw new Error("This file is too large to import.");
+  }
+
   const outlineService = new OutlineImportService();
   if (
     isMarkdownSourceName(sourceName) ||
@@ -423,53 +487,67 @@ function createPortablePayload(record: MikroDeckRecord, embeddedAssets: Portable
   );
   const assets: MikroPortableDeckExport["assets"] = [];
   const deck = MikroDeck.fromRecord(record).toRecord();
-  const fonts = deck.fonts.map((font) => {
-    if (font.source !== "local") {
-      return font;
-    }
-
-    const embeddedAsset = extraAssets.get(`font:${font.id}`);
-    if (!embeddedAsset || embeddedAsset.kind !== "font") {
-      return font;
-    }
-
-    const asset = {
-      id: assetIdForFont(font.id),
-      fontId: font.id,
-      kind: "font" as const,
-      mediaType: embeddedAsset.mediaType || mediaTypeFromDataUrl(embeddedAsset.dataUrl),
-      dataUrl: embeddedAsset.dataUrl,
-      originalSrc: embeddedAsset.originalSrc,
-    };
-    assets.push(asset);
-    return { ...font, assetId: asset.id };
-  });
-
-  const slides = deck.slides.map((slide) => ({
-    ...slide,
-    elements: slide.elements.map((element) => {
-      if (element.kind !== "image" || !element.src) {
-        return element;
+  const mapFonts = (fonts: MikroDeckRecord["fonts"]) =>
+    fonts.map((font) => {
+      if (font.source !== "local") {
+        return font;
       }
 
-      const embeddedAsset = extraAssets.get(`${slide.id}:${element.id}`);
-      const dataUrl = element.src.startsWith("data:") ? element.src : embeddedAsset?.dataUrl;
-      if (!dataUrl) {
-        return element;
+      const embeddedAsset = extraAssets.get(`font:${font.id}`);
+      if (!embeddedAsset || embeddedAsset.kind !== "font") {
+        return font;
       }
 
       const asset = {
-        id: assetIdForImage(slide.id, element.id),
-        slideId: slide.id,
-        elementId: element.id,
-        kind: "image" as const,
-        mediaType: embeddedAsset?.mediaType || mediaTypeFromDataUrl(dataUrl),
-        dataUrl,
-        originalSrc: embeddedAsset?.originalSrc ?? element.src,
+        id: assetIdForFont(font.id),
+        fontId: font.id,
+        kind: "font" as const,
+        mediaType: embeddedAsset.mediaType || mediaTypeFromDataUrl(embeddedAsset.dataUrl),
+        dataUrl: embeddedAsset.dataUrl,
+        originalSrc: embeddedAsset.originalSrc,
       };
-      assets.push(asset);
-      return { ...element, src: `asset:${asset.id}` };
-    }),
+      if (!assets.some((existing) => existing.id === asset.id)) {
+        assets.push(asset);
+      }
+      return { ...font, assetId: asset.id };
+    });
+
+  const fonts = mapFonts(deck.fonts);
+  const mapSlides = (slides: MikroDeckRecord["slides"]) =>
+    slides.map((slide) => ({
+      ...slide,
+      elements: slide.elements.map((element) => {
+        if (element.kind !== "image" || !element.src) {
+          return element;
+        }
+
+        const embeddedAsset = extraAssets.get(`${slide.id}:${element.id}`);
+        const dataUrl = element.src.startsWith("data:") ? element.src : embeddedAsset?.dataUrl;
+        if (!dataUrl) {
+          return element;
+        }
+
+        const asset = {
+          id: assetIdForImage(slide.id, element.id),
+          slideId: slide.id,
+          elementId: element.id,
+          kind: "image" as const,
+          mediaType: embeddedAsset?.mediaType || mediaTypeFromDataUrl(dataUrl),
+          dataUrl,
+          originalSrc: embeddedAsset?.originalSrc ?? element.src,
+        };
+        if (!assets.some((existing) => existing.id === asset.id)) {
+          assets.push(asset);
+        }
+        return { ...element, src: `asset:${asset.id}` };
+      }),
+    }));
+
+  const slides = mapSlides(deck.slides);
+  const snapshots = (deck.snapshots ?? []).map((snapshot) => ({
+    ...snapshot,
+    slides: mapSlides(snapshot.slides),
+    fonts: mapFonts(snapshot.fonts),
   }));
 
   return {
@@ -477,6 +555,7 @@ function createPortablePayload(record: MikroDeckRecord, embeddedAssets: Portable
       ...deck,
       fonts,
       slides,
+      snapshots,
     },
     assets,
   };
@@ -534,13 +613,14 @@ function rewriteDeckAssetRefs(record: MikroDeckRecord, assetIdMap: Map<string, s
     return record;
   }
 
-  return {
-    ...record,
-    fonts: record.fonts.map((font) => {
+  const mapFonts = (fonts: MikroDeckRecord["fonts"]) =>
+    fonts.map((font) => {
       const nextAssetId = font.assetId ? assetIdMap.get(font.assetId) : null;
       return nextAssetId ? { ...font, assetId: nextAssetId } : font;
-    }),
-    slides: record.slides.map((slide) => ({
+    });
+
+  const mapSlides = (slides: MikroDeckRecord["slides"]) =>
+    slides.map((slide) => ({
       ...slide,
       elements: slide.elements.map((element) => {
         if (element.kind !== "image") {
@@ -551,6 +631,16 @@ function rewriteDeckAssetRefs(record: MikroDeckRecord, assetIdMap: Map<string, s
         const nextAssetId = assetId ? assetIdMap.get(assetId) : null;
         return nextAssetId ? { ...element, src: assetSrc(nextAssetId) } : element;
       }),
+    }));
+
+  return {
+    ...record,
+    fonts: mapFonts(record.fonts),
+    slides: mapSlides(record.slides),
+    snapshots: (record.snapshots ?? []).map((snapshot) => ({
+      ...snapshot,
+      fonts: mapFonts(snapshot.fonts),
+      slides: mapSlides(snapshot.slides),
     })),
   };
 }
@@ -558,37 +648,55 @@ function rewriteDeckAssetRefs(record: MikroDeckRecord, assetIdMap: Map<string, s
 export function createImportedAssetRecords(record: MikroDeckRecord, assets: MikroPortableAsset[]) {
   const now = nowIso();
   const assetIdMap = new Map<string, string>();
-  const records = assets.map((asset): MikroAssetRecord => {
+  const seenFileIds = new Set<string>();
+  const records: MikroAssetRecord[] = [];
+  let failed = 0;
+
+  for (const asset of assets) {
+    if (!asset || typeof asset.id !== "string" || seenFileIds.has(asset.id)) {
+      failed += 1;
+      continue;
+    }
+
+    seenFileIds.add(asset.id);
     const nextId = createId("asset");
-    assetIdMap.set(asset.id, nextId);
-    return {
-      id: nextId,
-      deckId: record.id,
-      kind: asset.kind,
-      mediaType: asset.mediaType || mediaTypeFromDataUrl(asset.dataUrl),
-      data: dataUrlToBlob(asset.dataUrl, asset.mediaType),
-      originalName: "",
-      originalSrc: asset.originalSrc,
-      createdAt: now,
-      updatedAt: now,
-    };
-  });
+    try {
+      assetIdMap.set(asset.id, nextId);
+      records.push({
+        id: nextId,
+        deckId: record.id,
+        kind: asset.kind,
+        mediaType: asset.mediaType || mediaTypeFromDataUrl(asset.dataUrl),
+        data: dataUrlToBlob(asset.dataUrl, asset.mediaType),
+        originalName: "",
+        originalSrc: asset.originalSrc,
+        createdAt: now,
+        updatedAt: now,
+      });
+    } catch {
+      assetIdMap.delete(asset.id);
+      failed += 1;
+    }
+  }
 
   return {
     record: rewriteDeckAssetRefs(record, assetIdMap),
     assets: records,
+    failedAssets: failed,
   };
 }
 
 export function createImportedDeckRecord(record: MikroDeckRecord) {
   const now = nowIso();
+  const deckId = createId("deck");
   return MikroDeck.fromRecord({
     ...record,
-    id: createId("deck"),
+    id: deckId,
     createdAt: now,
     updatedAt: now,
     lastSavedAt: null,
-    snapshots: [],
+    version: 1,
+    snapshots: (record.snapshots ?? []).map((snapshot) => ({ ...snapshot, deckId })),
   }).toRecord();
 }
 

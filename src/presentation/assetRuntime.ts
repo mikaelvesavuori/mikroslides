@@ -56,11 +56,15 @@ export class AssetObjectUrlRegistry {
   }
 
   revokeUnreferenced(referencedAssetIds: Set<string>) {
+    let revoked = 0;
     for (const [assetId] of this.urls) {
       if (!referencedAssetIds.has(assetId)) {
-        this.delete(assetId);
+        if (this.delete(assetId)) {
+          revoked += 1;
+        }
       }
     }
+    return revoked;
   }
 }
 

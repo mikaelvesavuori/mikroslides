@@ -22,6 +22,7 @@ function dependencyNames(packageInfo = {}) {
   return Object.keys({
     ...(packageInfo.dependencies || {}),
     ...(packageInfo.optionalDependencies || {}),
+    ...(packageInfo.peerDependencies || {}),
   });
 }
 

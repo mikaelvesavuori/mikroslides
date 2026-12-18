@@ -142,16 +142,19 @@ export class DeckService {
   }
 
   private async importEnvelope(envelope: ReturnType<typeof readDeckImportEnvelope>) {
-    const imported = MikroDeck.fromRecord(createImportedDeckRecord(envelope.deck)).update({
-      saveSnapshot: true,
-      snapshotReason: "import",
-    });
-    const prepared = createImportedAssetRecords(imported.toRecord(), envelope.assets);
+    const imported = createImportedDeckRecord(envelope.deck);
+    const prepared = createImportedAssetRecords(imported, envelope.assets);
     for (const asset of prepared.assets) {
       await this.repository.saveAsset(asset);
     }
-    await this.repository.save(prepared.record);
-    return prepared.record;
+
+    const finalized = MikroDeck.fromRecord(prepared.record).update({
+      saveSnapshot: true,
+      snapshotReason: "import",
+    });
+    const deck = finalized.toRecord();
+    await this.repository.save(deck);
+    return deck;
   }
 
   search(decks: MikroDeckRecord[], query: string) {

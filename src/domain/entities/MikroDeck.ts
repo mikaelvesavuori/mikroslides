@@ -20,7 +20,7 @@ import type {
   TextVerticalAlignment,
   UpdateDeckInput,
 } from "../../interfaces/index.js";
-import { createId, nowIso } from "../../shared/index.js";
+import { createId, nowIso, sanitizeRemoteFontUrl } from "../../shared/index.js";
 
 const maxSnapshots = 30;
 
@@ -54,6 +54,34 @@ const slideLayouts = new Set<SlideLayoutKind>([
   "closing",
 ]);
 const slideTransitions = new Set<SlideTransition>(["none", "fade", "slide"]);
+
+const paintPattern = /^(#[0-9a-fA-F]{3,8}|(rgb|hsl)a?\([0-9.,%\s/]+\)|[a-zA-Z]{1,32})$/;
+
+function normalizePaint(value: unknown, fallback: string): string {
+  if (typeof value !== "string") {
+    return fallback;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+
+  // Rejects declaration breakouts like "red;position:fixed" or url(...) beacons.
+  return paintPattern.test(trimmed) ? trimmed : fallback;
+}
+
+function normalizeTextAlign(value: unknown): "left" | "center" | "right" {
+  return value === "center" || value === "right" ? value : "left";
+}
+
+function normalizeTextAlignCenter(value: unknown): "left" | "center" | "right" {
+  return value === "left" || value === "right" ? value : "center";
+}
+
+function normalizeImageFit(value: unknown): "cover" | "contain" {
+  return value === "contain" ? "contain" : "cover";
+}
 
 function clamp(value: number, min: number, max: number) {
   if (!Number.isFinite(value)) {
@@ -153,7 +181,7 @@ function normalizeFontRecord(value: MikroFontRecord): MikroFontRecord | null {
     family,
     assetId: typeof value.assetId === "string" && value.assetId ? value.assetId : null,
     mediaType: typeof value.mediaType === "string" && value.mediaType ? value.mediaType : null,
-    remoteUrl: typeof value.remoteUrl === "string" && value.remoteUrl ? value.remoteUrl : null,
+    remoteUrl: sanitizeRemoteFontUrl(value.remoteUrl),
     createdAt: typeof value.createdAt === "string" ? value.createdAt : now,
     updatedAt: typeof value.updatedAt === "string" ? value.updatedAt : now,
   };
@@ -174,18 +202,36 @@ function normalizeFonts(fonts: MikroFontRecord[] | undefined): MikroFontRecord[]
 }
 
 function normalizeSnapshots(snapshots: MikroDeckSnapshot[] | undefined): MikroDeckSnapshot[] {
-  return (snapshots ?? []).map((snapshot) => ({
-    ...snapshot,
-    fonts: normalizeFonts(snapshot.fonts),
-  }));
+  return (snapshots ?? []).map((snapshot) => {
+    const slides = Array.isArray(snapshot.slides)
+      ? snapshot.slides.map((slide, slideIndex) => sanitizeSlide(slide, slideIndex))
+      : [];
+    const activeSlideId = slides.some((slide) => slide.id === snapshot.activeSlideId)
+      ? snapshot.activeSlideId
+      : (slides[0]?.id ?? "");
+
+    return {
+      ...snapshot,
+      slides,
+      fonts: normalizeFonts(snapshot.fonts),
+      theme: normalizeTheme(snapshot.theme),
+      activeSlideId,
+      aspectRatio: normalizeAspectRatio(snapshot.aspectRatio),
+    };
+  });
 }
 
 function normalizeTheme(theme: Partial<DeckTheme> | undefined): DeckTheme {
   return {
     ...defaultDeckTheme,
     ...(theme ?? {}),
-    id: theme?.id || defaultDeckTheme.id,
-    name: theme?.name || defaultDeckTheme.name,
+    id: typeof theme?.id === "string" && theme.id.trim() ? theme.id : defaultDeckTheme.id,
+    name: typeof theme?.name === "string" && theme.name.trim() ? theme.name : defaultDeckTheme.name,
+    accent: normalizePaint(theme?.accent, defaultDeckTheme.accent),
+    background: normalizePaint(theme?.background, defaultDeckTheme.background),
+    muted: normalizePaint(theme?.muted, defaultDeckTheme.muted),
+    surface: normalizePaint(theme?.surface, defaultDeckTheme.surface),
+    text: normalizePaint(theme?.text, defaultDeckTheme.text),
     fontHeading: normalizeFontToken(theme?.fontHeading),
     fontBody: normalizeFontToken(theme?.fontBody),
     fontMono:
@@ -231,13 +277,13 @@ export function createTextElement(input: Partial<TextSlideElement> = {}): TextSl
     opacity: input.opacity ?? 1,
     locked: input.locked === true,
     content: input.content ?? "New text",
-    color: input.color ?? defaultDeckTheme.text,
+    color: normalizePaint(input.color, defaultDeckTheme.text),
     fontFamily: normalizeTextFontFamily(input.fontFamily),
     fontSize: clamp(input.fontSize ?? 32, 8, 120),
     fontWeight: clamp(input.fontWeight ?? 650, 300, 900),
     lineHeight: clamp(input.lineHeight ?? 1.14, 0.75, 3),
     italic: input.italic ?? false,
-    align: input.align ?? "left",
+    align: normalizeTextAlign(input.align),
     verticalAlign: normalizeTextVerticalAlignment(input.verticalAlign),
     listStyle: normalizeTextListStyle(input.listStyle),
   });
@@ -256,19 +302,19 @@ export function createShapeElement(input: Partial<ShapeSlideElement> = {}): Shap
     opacity: input.opacity ?? 1,
     locked: input.locked === true,
     shape,
-    fill: input.fill ?? (shape === "line" ? "none" : "#dbeafe"),
-    stroke: input.stroke ?? defaultDeckTheme.accent,
+    fill: normalizePaint(input.fill, shape === "line" ? "none" : "#dbeafe"),
+    stroke: normalizePaint(input.stroke, defaultDeckTheme.accent),
     strokeWidth: clamp(input.strokeWidth ?? 1, 0, 10),
     arrowHead: normalizeShapeArrowHead(input.arrowHead),
     radius: clamp(input.radius ?? 8, 0, 48),
     content: input.content ?? "",
-    color: input.color ?? defaultDeckTheme.text,
+    color: normalizePaint(input.color, defaultDeckTheme.text),
     fontFamily: normalizeTextFontFamily(input.fontFamily),
     fontSize: clamp(input.fontSize ?? 20, 8, 120),
     fontWeight: clamp(input.fontWeight ?? 650, 300, 900),
     lineHeight: clamp(input.lineHeight ?? 1.1, 0.75, 3),
     italic: input.italic ?? false,
-    align: input.align ?? "center",
+    align: normalizeTextAlignCenter(input.align),
     verticalAlign: normalizeTextVerticalAlignment(input.verticalAlign),
     listStyle: normalizeTextListStyle(input.listStyle),
   });
@@ -287,7 +333,7 @@ export function createImageElement(input: Partial<ImageSlideElement> = {}): Imag
     locked: input.locked === true,
     src: input.src ?? "",
     alt: input.alt ?? "",
-    fit: input.fit ?? "cover",
+    fit: normalizeImageFit(input.fit),
   });
 }
 
@@ -296,7 +342,7 @@ export function createBlankSlide(input: Partial<MikroSlideRecord> = {}): MikroSl
     id: input.id ?? createId("slide"),
     title: cleanText(input.title ?? "", "Untitled"),
     layout: normalizeSlideLayout(input.layout),
-    background: input.background ?? defaultDeckTheme.background,
+    background: normalizePaint(input.background, defaultDeckTheme.background),
     speakerNotes: input.speakerNotes ?? "",
     skipped: input.skipped === true,
     transition: normalizeSlideTransition(input.transition),
@@ -332,7 +378,7 @@ function sanitizeSlide(slide: MikroSlideRecord, index: number): MikroSlideRecord
     id: slide.id || createId("slide"),
     title: cleanText(slide.title, fallback),
     layout: normalizeSlideLayout(slide.layout),
-    background: slide.background || defaultDeckTheme.background,
+    background: normalizePaint(slide.background, defaultDeckTheme.background),
     speakerNotes: slide.speakerNotes ?? "",
     skipped: slide.skipped === true,
     transition: normalizeSlideTransition(slide.transition),
@@ -591,6 +637,10 @@ export class MikroDeck {
   }
 
   setActiveSlide(slideId: string) {
+    if (this.record.activeSlideId === slideId) {
+      return this;
+    }
+
     return this.update({ activeSlideId: slideId });
   }
 

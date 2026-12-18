@@ -108,7 +108,12 @@ export function createExportController(options: ExportControllerOptions) {
       options.documentRef.title = deck.title;
       options.windowRef.setTimeout(() => {
         options.windowRef.print();
-        options.documentRef.title = originalTitle;
+        // Keep the deck title up long enough for the print UI to render it:
+        // window.print() returns before the dialog/PDF preview has opened on
+        // non-blocking platforms, so restoring the title there loses the filename.
+        options.windowRef.setTimeout(() => {
+          options.documentRef.title = originalTitle;
+        }, 1000);
       }, 60);
     },
     async exportPortable() {

@@ -2,6 +2,7 @@ import {
   loadPlaywright,
   smokeTargetUrl,
   startStaticServer,
+  stopStaticServer,
   waitForServer,
 } from "./smoke-utils.mjs";
 
@@ -60,7 +61,7 @@ async function main() {
       ),
     );
   } finally {
-    server?.kill("SIGINT");
+    stopStaticServer(server);
   }
 }
 

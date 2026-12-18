@@ -108,6 +108,7 @@ const fontDeckController = createFontDeckController({
     deckStateController.setDeck(deck);
   },
   showToast,
+  stashAsset: (assetId) => assetController.stashAsset(assetId),
 });
 
 const fontManager = createFontManager({
@@ -122,7 +123,7 @@ const fontManager = createFontManager({
   addBunnyFontFamily: (family) => fontDeckController.addBunnyFontFamily(family),
   addSourceFont: (font) => fontDeckController.addSourceFont(font),
   applyFontToken: (fontFamily) => fontDeckController.applyFontTokenToSelectedText(fontFamily),
-  deleteFont: (fontId) => fontDeckController.deleteDeckFont(fontId),
+  deleteFont: (fontId) => void fontDeckController.deleteDeckFont(fontId),
   formatError,
   openDialog,
   showToast,
@@ -155,6 +156,7 @@ const clipboardImageController = createClipboardImageController({
   getDeck: () => deckStateController.getDeck(),
   getSelectedElements,
   getSlide: getActiveSlide,
+  loadAsset: (assetId) => service.loadAsset(assetId),
   looksLikeOutline: (text) => outlineService.looksLikeOutline(text),
   showToast,
 });
@@ -242,6 +244,7 @@ const slideContextMenuController = createSlideContextMenuController({
 
 const canvasController = createCanvasController({
   canvas: elements.slideCanvas,
+  clearPendingHistorySnapshot,
   closeContextMenu,
   documentRef: document,
   flushHistorySnapshot,
@@ -405,6 +408,7 @@ const appEventHandlers = {
   exportPdf,
   exportPng,
   exportPortable,
+  flushHistorySnapshot,
   getCanvasZoom: () => appChromeController.getCanvasZoom(),
   handleCanvasClick,
   handleCanvasContextMenu,
@@ -446,6 +450,7 @@ const appEventHandlers = {
   reorderSelectedElements,
   saveUserTemplateFromDialog,
   setCanvasZoom,
+  stageHistory,
   toggleSelectedTextListStyle,
   toggleTheme,
   undo,
@@ -590,6 +595,10 @@ function stageHistory() {
   deckStateController.stageHistory();
 }
 
+function clearPendingHistorySnapshot() {
+  deckStateController.clearPendingHistorySnapshot();
+}
+
 function flushHistorySnapshot() {
   deckStateController.flushHistorySnapshot();
 }
@@ -600,10 +609,12 @@ function clearHistory() {
 
 function undo() {
   deckStateController.undo();
+  void syncAssetObjectUrls();
 }
 
 function redo() {
   deckStateController.redo();
+  void syncAssetObjectUrls();
 }
 
 function selectElements(ids: string[]) {
@@ -620,7 +631,11 @@ function commitDeckMutation(
     | null,
   options: RenderOptions = {},
 ) {
-  return deckStateController.commitDeckMutation(result, options);
+  const committed = deckStateController.commitDeckMutation(result, options);
+  if (committed) {
+    void syncAssetObjectUrls();
+  }
+  return committed;
 }
 
 async function saveDeck(snapshot = false) {
@@ -739,7 +754,7 @@ async function handleCanvasDrop(event: DragEvent) {
 }
 
 function pasteElements() {
-  clipboardImageController.pasteElements();
+  void clipboardImageController.pasteElements();
 }
 
 function toggleSelectedTextListStyle(style: TextListStyle) {

@@ -69,7 +69,7 @@ function service(overrides: Partial<DeckPersistenceService> = {}): DeckPersisten
     list: async () => decks,
     load: async (deckId) => decks.find((deck) => deck.id === deckId) ?? null,
     loadDraft: async (deckId) => makeDeck(deckId, "Draft"),
-    save: async (deck) => ({ ...deck, title: `${deck.title} saved` }),
+    save: async (deck) => ({ ...deck, version: deck.version + 1 }),
     saveDraft: async () => undefined,
     ...overrides,
   };
@@ -148,7 +148,8 @@ describe("deck persistence controller", () => {
 
     await test.controller.saveDeck(true);
 
-    expect(test.getDeck()?.title).toBe("Active saved");
+    expect(test.getDeck()?.title).toBe("Active");
+    expect(test.getDeck()?.version).toBe(2);
     expect(test.getLibraryDecks().map((deck) => deck.id)).toEqual(["deck_a", "deck_b"]);
     expect(test.store.values.get("mikroslides.activeDeckId")).toBe("active");
   });
@@ -165,7 +166,7 @@ describe("deck persistence controller", () => {
   });
 
   it("handles deck library duplicate and active delete actions", async () => {
-    const test = harness({ activeDeck: makeDeck("deck_a") });
+    const test = harness({ activeDeck: makeDeck("deck_a"), confirm: () => true });
     const dialog = { close: () => test.calls.push("dialog-close") };
 
     await test.controller.handleDeckListClick(

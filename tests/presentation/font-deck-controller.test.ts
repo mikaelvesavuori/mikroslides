@@ -7,7 +7,7 @@ const sourceFont: SourceFontChoice = {
   id: "inter",
   label: "Inter",
   mediaType: "font/woff2",
-  remoteUrl: "https://example.test/inter.woff2",
+  remoteUrl: "https://rsms.me/inter/font-files/InterVariable.woff2?v=4.1",
 };
 
 function deckWithText() {
@@ -24,6 +24,7 @@ function controllerHarness(initialDeck: MikroDeckRecord = deckWithText()) {
   const deletedAssets: string[] = [];
   const deletedObjectUrls: string[] = [];
   const selectedElementIds = ["title"];
+  const stashedAssets: string[] = [];
   const controller = createFontDeckController({
     commitDeckMutation: (result) => {
       if (!result) {
@@ -47,12 +48,16 @@ function controllerHarness(initialDeck: MikroDeckRecord = deckWithText()) {
       deck = nextDeck;
     },
     showToast: (message) => toast.push(message),
+    stashAsset: async (assetId) => {
+      stashedAssets.push(assetId);
+    },
   });
 
   return {
     controller,
     deletedAssets,
     deletedObjectUrls,
+    stashedAssets,
     getDeck: () => deck,
     toast,
   };
@@ -98,9 +103,10 @@ describe("font deck controller", () => {
       source: "local",
     });
 
-    harness.controller.deleteDeckFont(fontId);
+    await harness.controller.deleteDeckFont(fontId);
 
     expect(harness.getDeck().fonts).toEqual([]);
+    expect(harness.stashedAssets).toEqual(["asset_local"]);
     expect(harness.deletedObjectUrls).toEqual(["asset_local"]);
     expect(harness.deletedAssets).toEqual(["asset_local"]);
     expect(harness.toast).toContain("Font removed");

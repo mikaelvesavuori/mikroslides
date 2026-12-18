@@ -1,4 +1,9 @@
-import { createTextElement, MikroDeck, type MikroDeckRecord } from "../../src/index.js";
+import {
+  createImageElement,
+  createTextElement,
+  MikroDeck,
+  type MikroDeckRecord,
+} from "../../src/index.js";
 import { createClipboardImageController } from "../../src/presentation/clipboardImageController.js";
 
 function deckWithText() {
@@ -63,6 +68,7 @@ function harness(initialDeck: MikroDeckRecord = deckWithText()) {
     getDeck: () => deck,
     getSelectedElements: () => deck.slides[0].elements.filter((element) => element.id === "title"),
     getSlide: () => deck.slides[0],
+    loadAsset: async () => null,
     looksLikeOutline: (text) => text.startsWith("#"),
     showToast: (message) => toast.push(message),
   });
@@ -78,11 +84,11 @@ function harness(initialDeck: MikroDeckRecord = deckWithText()) {
 }
 
 describe("clipboard image controller", () => {
-  it("copies and pastes selected elements", () => {
+  it("copies and pastes selected elements", async () => {
     const test = harness();
 
     test.controller.copySelectedElements();
-    test.controller.pasteElements();
+    await test.controller.pasteElements();
 
     expect(test.controller.hasClipboard()).toBe(true);
     expect(test.getDeck().slides[0].elements).toHaveLength(2);
@@ -177,5 +183,78 @@ describe("clipboard image controller", () => {
 
     expect(prevented).toBe(true);
     expect(test.outlineImports).toEqual(["# Deck\n\n## Slide"]);
+  });
+});
+
+describe("cross-deck paste", () => {
+  it("copies foreign asset bytes into the target deck instead of referencing them", async () => {
+    const foreignImage = createImageElement({ id: "img", src: "asset:foreign-asset" });
+    const initialDeck = MikroDeck.create({
+      title: "Target",
+      slides: [
+        {
+          ...MikroDeck.create({ title: "Base" }).toRecord().slides[0],
+          id: "slide_target",
+          elements: [foreignImage],
+        },
+      ],
+    }).toRecord();
+    // The pasted element claims to belong to the target deck's selection, but its
+    // asset lives in a different deck and must be re-embedded on paste.
+    const deck = { ...initialDeck, id: "deck_target" };
+    let currentDeck = deck;
+    const copied: string[] = [];
+    const controller = createClipboardImageController({
+      commitDeckMutation: (result) => {
+        if (!result) {
+          return false;
+        }
+        currentDeck = "deck" in result ? result.deck : result;
+        return true;
+      },
+      createDeckFromOutlineText: async () => undefined,
+      createStoredImageAsset: async (_blob, originalName) => {
+        copied.push(originalName);
+        return "asset:copied-into-target";
+      },
+      deleteSelectedElement: () => undefined,
+      elements: {
+        imageDialog: {} as unknown as HTMLDialogElement,
+        imageFileInput: input() as unknown as HTMLInputElement,
+        imageUrlInput: input() as unknown as HTMLInputElement,
+        slideCanvas: {
+          getBoundingClientRect: () => ({ height: 500, left: 100, top: 50, width: 1000 }),
+        } as unknown as HTMLElement,
+      },
+      formatError: (error, fallback) => (error instanceof Error ? error.message : fallback),
+      getDeck: () => currentDeck,
+      getSelectedElements: () =>
+        currentDeck.slides[0].elements.filter((element) => element.id === "img"),
+      getSlide: () => currentDeck.slides[0],
+      loadAsset: async (assetId: string) =>
+        assetId === "foreign-asset"
+          ? {
+              id: "foreign-asset",
+              deckId: "deck_source",
+              kind: "image",
+              mediaType: "image/png",
+              data: new Blob(["foreign"], { type: "image/png" }),
+              originalName: "foreign.png",
+              originalSrc: "",
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            }
+          : null,
+      looksLikeOutline: () => false,
+      showToast: () => undefined,
+    });
+
+    controller.copySelectedElements();
+    await controller.pasteElements();
+
+    expect(copied).toEqual(["foreign.png"]);
+    expect(currentDeck.slides[0].elements.map((element) => element.id)).toContain("img");
+    const pasted = currentDeck.slides[0].elements.filter((element) => element.kind === "image");
+    expect(pasted.some((element) => element.src === "asset:copied-into-target")).toBe(true);
   });
 });

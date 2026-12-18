@@ -287,7 +287,10 @@ export function createDeckActionsController(options: DeckActionsControllerOption
     selectSlideById(slideId: string) {
       const deck = options.getDeck();
       if (deck) {
-        options.commitDeckMutation({ deck: setActiveSlide(deck, slideId), selectedElementIds: [] });
+        options.commitDeckMutation(
+          { deck: setActiveSlide(deck, slideId), selectedElementIds: [] },
+          { history: false },
+        );
       }
     },
     toggleSlideSkipped(slideId: string) {
@@ -327,10 +330,13 @@ export function createDeckActionsController(options: DeckActionsControllerOption
         }),
       );
     },
-    updateDeckTitle(title: string) {
+    updateDeckTitle(title: string, renderOptions: RenderOptions = {}) {
       const deck = options.getDeck();
       if (deck) {
-        options.commitDeckMutation(updateDeckRecord(deck, { title }), { inspector: false });
+        options.commitDeckMutation(updateDeckRecord(deck, { title }), {
+          inspector: false,
+          ...renderOptions,
+        });
       }
     },
     updateSelectedElement,

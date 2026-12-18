@@ -90,13 +90,13 @@ export function keyboardShortcutActionFromEvent(
     return { kind: "create-deck", preventDefault: true };
   }
 
-  if (isModifierShortcut && key === "z" && !event.shiftKey) {
+  if (!isTyping && isModifierShortcut && key === "z" && !event.shiftKey) {
     return { kind: "undo", preventDefault: true };
   }
 
   if (
-    (isModifierShortcut && key === "z" && event.shiftKey) ||
-    (isModifierShortcut && key === "y")
+    !isTyping &&
+    ((isModifierShortcut && key === "z" && event.shiftKey) || (isModifierShortcut && key === "y"))
   ) {
     return { kind: "redo", preventDefault: true };
   }

@@ -11,6 +11,7 @@ import {
 import {
   addFontToDeckRecord,
   applyFontToSelectedText,
+  isTextLikeElement,
   removeFontFromDeck,
 } from "./deckMutations.js";
 import type { SourceFontChoice } from "./fontCatalog.js";
@@ -34,15 +35,12 @@ export type FontDeckControllerOptions = {
   getSelectedElements: () => SlideElement[];
   setDeck: (deck: MikroDeckRecord) => void;
   showToast: (message: string) => void;
+  stashAsset: (assetId: string) => Promise<void>;
 };
 
 export function createFontDeckController(options: FontDeckControllerOptions) {
   function selectedTextElements() {
-    return options
-      .getSelectedElements()
-      .filter(
-        (element): element is Extract<SlideElement, { kind: "text" }> => element.kind === "text",
-      );
+    return options.getSelectedElements().filter(isTextLikeElement);
   }
 
   function selectedTextElementCount() {
@@ -139,7 +137,7 @@ export function createFontDeckController(options: FontDeckControllerOptions) {
       options.showToast(shouldApply ? "Source font added and applied" : "Source font added");
     },
     applyFontTokenToSelectedText,
-    deleteDeckFont(fontId: string) {
+    async deleteDeckFont(fontId: string) {
       const deck = options.getDeck();
       if (!deck) {
         return;
@@ -151,8 +149,19 @@ export function createFontDeckController(options: FontDeckControllerOptions) {
       }
 
       if (result.font.assetId) {
-        options.deleteObjectUrl(result.font.assetId);
-        void options.deleteAsset(result.font.assetId);
+        const assetId = result.font.assetId;
+        // Stash the bytes first so a later undo can resurrect (and re-persist) the asset.
+        try {
+          await options.stashAsset(assetId);
+        } catch {
+          // Best effort: the font will simply not come back on undo.
+        }
+        options.deleteObjectUrl(assetId);
+        try {
+          await options.deleteAsset(assetId);
+        } catch {
+          options.showToast("Font removed, but its stored file could not be deleted");
+        }
       }
 
       options.commitDeckMutation(result.deck);

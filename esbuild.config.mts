@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   cpSync,
   mkdirSync,
@@ -7,7 +8,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { extname, join, relative } from "node:path";
+import { basename, extname, join, relative } from "node:path";
 
 import { build } from "esbuild";
 import { minify } from "html-minifier-terser";
@@ -27,9 +28,10 @@ const allowedStaticAssets = new Set(["service-worker.js"]);
 async function buildWebApp() {
   console.log("Building app bundle...");
 
-  await build({
+  const result = await build({
     entryPoints: [{ in: "./src/presentation/main.ts", out: "main" }],
     outdir: distAssetsDir,
+    entryNames: "[name]-[hash]",
     bundle: true,
     format: "esm",
     minify: true,
@@ -38,9 +40,17 @@ async function buildWebApp() {
     target: ["chrome109", "safari16", "edge109", "firefox109"],
     treeShaking: true,
     banner: {
-      js: `/* MikroSlides v${packageVersion} | ${new Date().toISOString()} */`,
+      js: `/* MikroSlides v${packageVersion} */`,
     },
+    metafile: true,
   });
+
+  const jsOutput = Object.keys(result.metafile.outputs).find((output) => output.endsWith(".js"));
+  if (!jsOutput) {
+    throw new Error("esbuild produced no JS bundle.");
+  }
+
+  return basename(jsOutput);
 }
 
 function buildCss() {
@@ -54,7 +64,10 @@ function buildCss() {
     sourceMap: false,
   });
 
-  writeFileSync(join(distAssetsDir, "styles.css"), code);
+  const hash = createHash("sha256").update(code).digest("hex").slice(0, 8);
+  const fileName = `styles-${hash}.css`;
+  writeFileSync(join(distAssetsDir, fileName), code);
+  return fileName;
 }
 
 function readCssInputs() {
@@ -71,10 +84,12 @@ function readCssInputs() {
   return inputs.map((input) => readFileSync(input, "utf8")).join("\n");
 }
 
-async function buildHtml() {
+async function buildHtml(jsFile: string, cssFile: string) {
   console.log("Optimizing HTML...");
 
-  const html = readFileSync(join(uiDir, "index.html"), "utf8");
+  const html = readFileSync(join(uiDir, "index.html"), "utf8")
+    .replaceAll("./assets/main.js", `./assets/${jsFile}`)
+    .replaceAll("./assets/styles.css", `./assets/${cssFile}`);
   const optimizedHtml = await minify(html, {
     collapseWhitespace: true,
     removeComments: true,
@@ -143,9 +158,9 @@ async function main() {
   rmSync(distDir, { force: true, recursive: true });
   mkdirSync(distAssetsDir, { recursive: true });
 
-  await buildWebApp();
-  buildCss();
-  await buildHtml();
+  const jsFile = await buildWebApp();
+  const cssFile = buildCss();
+  await buildHtml(jsFile, cssFile);
   copyStaticAssets(uiDir, distDir);
   copyStaticAssets(publicDir, distDir);
 
@@ -153,7 +168,8 @@ async function main() {
   console.log(`Build completed in ${durationSeconds}s`);
   console.log("Output:");
   console.log(`  ${relative(process.cwd(), join(distDir, "index.html"))}`);
-  console.log(`  ${relative(process.cwd(), join(distAssetsDir, "main.js"))}`);
+  console.log(`  ${relative(process.cwd(), join(distAssetsDir, jsFile))}`);
+  console.log(`  ${relative(process.cwd(), join(distAssetsDir, cssFile))}`);
 }
 
 main().catch((error) => {

@@ -365,6 +365,12 @@ export function addFontToDeckRecord(deck: MikroDeckRecord, font: MikroFontRecord
     .toRecord();
 }
 
+export function isTextLikeElement(
+  element: SlideElement,
+): element is TextSlideElement | ShapeSlideElement {
+  return element.kind === "text" || element.kind === "shape";
+}
+
 export function applyFontToSelectedText(
   deck: MikroDeckRecord,
   selectedElementIds: string[],
@@ -372,7 +378,7 @@ export function applyFontToSelectedText(
 ) {
   const slide = activeSlideForDeck(deck);
   const selectedTextIds = selectedElementsForDeck(deck, selectedElementIds)
-    .filter((element): element is TextSlideElement => element.kind === "text")
+    .filter(isTextLikeElement)
     .map((element) => element.id);
   if (!slide || selectedTextIds.length === 0) {
     return null;
@@ -384,7 +390,7 @@ export function applyFontToSelectedText(
       ? {
           ...item,
           elements: item.elements.map((element) =>
-            element.kind === "text" && selected.has(element.id)
+            isTextLikeElement(element) && selected.has(element.id)
               ? { ...element, fontFamily }
               : element,
           ),
@@ -405,7 +411,7 @@ export function removeFontFromDeck(deck: MikroDeckRecord, fontId: string) {
   const slides = deck.slides.map((slide) => ({
     ...slide,
     elements: slide.elements.map((element) =>
-      element.kind === "text" && element.fontFamily === token
+      isTextLikeElement(element) && element.fontFamily === token
         ? { ...element, fontFamily: "system" as const }
         : element,
     ),

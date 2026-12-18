@@ -163,11 +163,19 @@ export type AppEventHandlers = {
   toggleTheme: () => void;
   undo: () => void;
   redo: () => void;
-  updateCurrentSlide: (patch: Record<string, unknown>, options?: { inspector?: boolean }) => void;
+  updateCurrentSlide: (
+    patch: Record<string, unknown>,
+    options?: { inspector?: boolean; history?: boolean },
+  ) => void;
   updateDeckAspect: () => void;
   updateDeckTheme: () => void;
-  updateDeckTitle: (title: string) => void;
-  updateSelectedElement: (patch: Partial<SlideElement>, options?: { inspector?: boolean }) => void;
+  updateDeckTitle: (title: string, options?: { inspector?: boolean; history?: boolean }) => void;
+  updateSelectedElement: (
+    patch: Partial<SlideElement>,
+    options?: { inspector?: boolean; history?: boolean },
+  ) => void;
+  flushHistorySnapshot: () => void;
+  stageHistory: () => void;
 };
 
 export function bindAppEvents(
@@ -178,7 +186,7 @@ export function bindAppEvents(
   windowRef: Window = window,
 ) {
   elements.deckTitleInput.addEventListener("input", () =>
-    handlers.updateDeckTitle(elements.deckTitleInput.value),
+    handlers.updateDeckTitle(elements.deckTitleInput.value, { history: false }),
   );
   elements.deckTitleInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter" || event.key === "Escape") {
@@ -232,14 +240,47 @@ export function bindAppEvents(
   elements.deckThemeSelect.addEventListener("change", handlers.updateDeckTheme);
   elements.deckAspectSelect.addEventListener("change", handlers.updateDeckAspect);
   elements.slideBackgroundInput.addEventListener("input", () =>
-    handlers.updateCurrentSlide({ background: elements.slideBackgroundInput.value }),
+    handlers.updateCurrentSlide(
+      { background: elements.slideBackgroundInput.value },
+      { history: false },
+    ),
   );
   elements.speakerNotes.addEventListener("input", () =>
     handlers.updateCurrentSlide(
       { speakerNotes: elements.speakerNotes.value },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
+  // Coalesce undo entries for continuous (per-keystroke) inputs: stage on focus,
+  // and flush when focus leaves the control or the document.
+  const continuousInputs: Array<HTMLInputElement | HTMLTextAreaElement> = [
+    elements.deckTitleInput,
+    elements.speakerNotes,
+    elements.slideBackgroundInput,
+    elements.elementXInput,
+    elements.elementYInput,
+    elements.elementWidthInput,
+    elements.elementHeightInput,
+    elements.elementRotationInput,
+    elements.elementOpacityInput,
+    elements.textContentInput,
+    elements.textSizeInput,
+    elements.textWeightInput,
+    elements.textLineHeightInput,
+    elements.textColorInput,
+    elements.shapeFillInput,
+    elements.shapeStrokeInput,
+    elements.shapeStrokeWidthInput,
+    elements.shapeRadiusInput,
+    elements.imageSrcInput,
+    elements.imageAltInput,
+  ];
+  for (const input of continuousInputs) {
+    input.addEventListener("focus", () => handlers.stageHistory());
+    input.addEventListener("blur", () => handlers.flushHistorySnapshot());
+  }
+  documentRef.addEventListener("focusout", () => handlers.flushHistorySnapshot());
+
   bindSlideEvents(elements, handlers);
   bindCanvasEvents(elements, handlers, windowRef);
   bindInspectorEvents(elements, handlers);
@@ -292,33 +333,39 @@ function bindCanvasEvents(
 
 function bindInspectorEvents(elements: AppEventElements, handlers: AppEventHandlers) {
   elements.elementXInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ x: readNumber(elements.elementXInput) }, { inspector: false }),
+    handlers.updateSelectedElement(
+      { x: readNumber(elements.elementXInput) },
+      { inspector: false, history: false },
+    ),
   );
   elements.elementYInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ y: readNumber(elements.elementYInput) }, { inspector: false }),
+    handlers.updateSelectedElement(
+      { y: readNumber(elements.elementYInput) },
+      { inspector: false, history: false },
+    ),
   );
   elements.elementWidthInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { width: readNumber(elements.elementWidthInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.elementHeightInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { height: readNumber(elements.elementHeightInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.elementRotationInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { rotation: readNumber(elements.elementRotationInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.elementOpacityInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { opacity: readNumber(elements.elementOpacityInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.elementLockedInput.addEventListener("change", () =>
@@ -330,7 +377,7 @@ function bindInspectorEvents(elements: AppEventElements, handlers: AppEventHandl
   elements.textContentInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { content: elements.textContentInput.value },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.textFontSelect.addEventListener("change", () =>
@@ -343,23 +390,23 @@ function bindInspectorEvents(elements: AppEventElements, handlers: AppEventHandl
   elements.textSizeInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { fontSize: readNumber(elements.textSizeInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.textWeightInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { fontWeight: readNumber(elements.textWeightInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.textLineHeightInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { lineHeight: readNumber(elements.textLineHeightInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.textColorInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ color: elements.textColorInput.value }),
+    handlers.updateSelectedElement({ color: elements.textColorInput.value }, { history: false }),
   );
   elements.textFields.addEventListener("click", (event) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -394,13 +441,13 @@ function bindInspectorEvents(elements: AppEventElements, handlers: AppEventHandl
     }
   });
   elements.shapeFillInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ fill: elements.shapeFillInput.value }),
+    handlers.updateSelectedElement({ fill: elements.shapeFillInput.value }, { history: false }),
   );
   elements.shapeFillNoneButton.addEventListener("click", () =>
     handlers.updateSelectedElement({ fill: "none" }),
   );
   elements.shapeStrokeInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ stroke: elements.shapeStrokeInput.value }),
+    handlers.updateSelectedElement({ stroke: elements.shapeStrokeInput.value }, { history: false }),
   );
   elements.shapeStrokeNoneButton.addEventListener("click", () =>
     handlers.updateSelectedElement({ stroke: "none" }),
@@ -408,7 +455,7 @@ function bindInspectorEvents(elements: AppEventElements, handlers: AppEventHandl
   elements.shapeStrokeWidthInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { strokeWidth: readNumber(elements.shapeStrokeWidthInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.shapeArrowHeadSelect.addEventListener("change", () =>
@@ -420,14 +467,20 @@ function bindInspectorEvents(elements: AppEventElements, handlers: AppEventHandl
   elements.shapeRadiusInput.addEventListener("input", () =>
     handlers.updateSelectedElement(
       { radius: readNumber(elements.shapeRadiusInput) },
-      { inspector: false },
+      { inspector: false, history: false },
     ),
   );
   elements.imageSrcInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ src: elements.imageSrcInput.value }, { inspector: false }),
+    handlers.updateSelectedElement(
+      { src: elements.imageSrcInput.value },
+      { inspector: false, history: false },
+    ),
   );
   elements.imageAltInput.addEventListener("input", () =>
-    handlers.updateSelectedElement({ alt: elements.imageAltInput.value }, { inspector: false }),
+    handlers.updateSelectedElement(
+      { alt: elements.imageAltInput.value },
+      { inspector: false, history: false },
+    ),
   );
   elements.imageFitSelect.addEventListener("change", () =>
     handlers.updateSelectedElement(

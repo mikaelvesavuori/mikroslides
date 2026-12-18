@@ -467,6 +467,62 @@ layout: bullets
     ).rejects.toThrow("This JSON file is not a MikroSlides deck");
   });
 
+  it("rewrites asset references inside imported snapshots as well", async () => {
+    const repository = new MemoryDeckRepository();
+    const service = new DeckService(repository);
+    const deck = await service.create({ title: "Snapshot Assets" });
+    deck.slides[0].elements.push({
+      id: "el_asset",
+      kind: "image",
+      x: 10,
+      y: 10,
+      width: 20,
+      height: 20,
+      rotation: 0,
+      opacity: 1,
+      locked: false,
+      src: "asset:asset_original",
+      alt: "Asset",
+      fit: "cover",
+    });
+    const withSnapshot = await service.save(deck, {
+      saveSnapshot: true,
+      snapshotReason: "manual",
+    });
+    expect(withSnapshot.snapshots).toHaveLength(1);
+
+    const dataUrl = "data:image/png;base64,YWJj";
+    const exported = service.exportPortable(withSnapshot, [
+      {
+        slideId: withSnapshot.slides[0].id,
+        elementId: "el_asset",
+        kind: "image",
+        mediaType: "image/png",
+        dataUrl,
+        originalSrc: "image.png",
+      },
+    ]);
+    const imported = await service.importJson(exported);
+
+    const snapshot = imported.snapshots.find((entry) => entry.reason === "manual");
+    const snapshotImage = snapshot?.slides[0].elements.find(
+      (element) => element.id === "el_asset" && element.kind === "image",
+    );
+    if (snapshotImage?.kind !== "image") {
+      throw new Error("Snapshot image element missing after import");
+    }
+    expect(snapshotImage.src).toMatch(/^asset:/);
+    expect(snapshotImage.src).not.toBe("asset:asset_original");
+
+    const topImage = imported.slides[0].elements.find(
+      (element) => element.id === "el_asset" && element.kind === "image",
+    );
+    if (topImage?.kind !== "image") {
+      throw new Error("Top-level image element missing after import");
+    }
+    expect(topImage.src).toBe(snapshotImage.src);
+  });
+
   it("searches deck title, slide title, notes, and text content", async () => {
     const service = new DeckService(new MemoryDeckRepository());
     const deck = MikroDeck.create({ title: "Roadmap" }).toRecord();

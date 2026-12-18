@@ -66,6 +66,7 @@ function harness(options: { elements?: SlideElement[]; selectedElementIds?: stri
   const canvas = new FakeHTMLElement() as unknown as HTMLElement;
   const controller = createCanvasController({
     canvas,
+    clearPendingHistorySnapshot: () => calls.push("clear-pending"),
     closeContextMenu: () => calls.push("close-menu"),
     documentRef: {
       createElement: () => new FakeHTMLElement(),
@@ -534,7 +535,8 @@ describe("canvas controller", () => {
     } as unknown as PointerEvent);
 
     expect(test.controller.getEditingTextElementId()).toBeNull();
-    expect(test.calls).toEqual(expect.arrayContaining(["flush-history", "stage-history"]));
+    // No text was typed, so the staged snapshot is discarded instead of flushed.
+    expect(test.calls).toEqual(expect.arrayContaining(["clear-pending", "stage-history"]));
     expect(test.getSelectedElementIds()).toEqual(["body"]);
   });
 

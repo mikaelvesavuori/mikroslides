@@ -59,8 +59,7 @@ export function createDeckPersistenceController(options: DeckPersistenceControll
   }
 
   async function saveDeck(snapshot = false) {
-    const deck = options.getDeck();
-    if (!deck || !options.getStorageAvailable()) {
+    if (!options.getStorageAvailable()) {
       return;
     }
 
@@ -74,13 +73,34 @@ export function createDeckPersistenceController(options: DeckPersistenceControll
         await draftSavePromise;
       }
 
+      // Re-read after the draft flush: edits may have landed while we awaited,
+      // and saving a stale capture would silently clobber them on setDeck below.
+      const deck = options.getDeck();
+      if (!deck) {
+        return;
+      }
+
       const savedDeck = await options.service.save(deck, {
         saveSnapshot: snapshot,
         snapshotReason: snapshot ? "manual" : undefined,
       });
-      options.setDeck(savedDeck);
+
+      const current = options.getDeck();
+      const currentIsStale = current?.id === savedDeck.id && current.updatedAt === deck.updatedAt;
+      if (current?.id === savedDeck.id) {
+        // Keep any content the user typed during the save, adopt saved metadata.
+        options.setDeck({
+          ...current,
+          version: savedDeck.version,
+          updatedAt: savedDeck.updatedAt,
+          lastSavedAt: savedDeck.lastSavedAt,
+          snapshots: savedDeck.snapshots,
+        });
+      }
       rememberActiveDeckId(options.localStorage, savedDeck);
-      await options.service.deleteDraft(savedDeck.id);
+      if (currentIsStale) {
+        await options.service.deleteDraft(savedDeck.id);
+      }
       await refreshLibrary({ render: false });
     } catch (error) {
       options.showToast(options.formatError(error, "Could not save deck"));
@@ -157,7 +177,7 @@ export function createDeckPersistenceController(options: DeckPersistenceControll
 
       if (action === "delete-deck") {
         const confirmed =
-          options.windowRef.confirm?.("Delete this deck? This cannot be undone.") ?? true;
+          options.windowRef.confirm?.("Delete this deck? This cannot be undone.") ?? false;
         if (!confirmed) {
           return;
         }

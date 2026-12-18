@@ -23,6 +23,8 @@ export function createAssetController(
   options: AssetControllerOptions,
   registry = new AssetObjectUrlRegistry(),
 ) {
+  const trash = new Map<string, MikroAssetRecord>();
+
   function setAssetObjectUrl(asset: MikroAssetRecord) {
     registry.set(asset);
   }
@@ -58,6 +60,18 @@ export function createAssetController(
     deleteObjectUrl(assetId: string) {
       registry.delete(assetId);
     },
+    async stashAsset(assetId: string) {
+      const asset = await options.loadAsset(assetId);
+      if (asset) {
+        if (trash.size >= 20) {
+          const oldest = trash.keys().next().value;
+          if (oldest !== undefined) {
+            trash.delete(oldest);
+          }
+        }
+        trash.set(assetId, asset);
+      }
+    },
     objectUrlForAsset(assetId: string) {
       return registry.get(assetId);
     },
@@ -66,9 +80,12 @@ export function createAssetController(
     },
     async syncObjectUrls(deck: MikroDeckRecord | null = options.getDeck()) {
       const referencedIds = referencedAssetIds(deck);
-      registry.revokeUnreferenced(referencedIds);
+      let changed = registry.revokeUnreferenced(referencedIds) > 0;
 
       if (!options.getStorageAvailable()) {
+        if (changed) {
+          options.renderFontRuntimeStyles();
+        }
         return;
       }
 
@@ -77,12 +94,29 @@ export function createAssetController(
           continue;
         }
 
-        const asset = await options.loadAsset(assetId);
+        let asset = await options.loadAsset(assetId);
+        if (!asset) {
+          const stashed = trash.get(assetId);
+          if (stashed) {
+            trash.delete(assetId);
+            try {
+              await options.saveAsset(stashed);
+            } catch {
+              // Re-persist failed; keep the stashed bytes in memory so the font still loads.
+            }
+            asset = stashed;
+          }
+        }
+
         if (asset) {
           setAssetObjectUrl(asset);
+          changed = true;
         }
       }
-      options.renderFontRuntimeStyles();
+
+      if (changed) {
+        options.renderFontRuntimeStyles();
+      }
     },
     async createStoredImageAsset(blob: Blob, originalName: string) {
       const asset = await createStoredAsset(blob, originalName, "image");

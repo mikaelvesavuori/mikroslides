@@ -1,5 +1,5 @@
-require-license: false
-require-known-license: false
+require-license: true
+require-known-license: true
 
 allow:
   - MIT
@@ -12,8 +12,8 @@ allow:
   - Unlicense
 
 deny:
+  - GPL-2.0
   - GPL-3.0
+  - LGPL-2.1
+  - LGPL-3.0
   - AGPL-3.0
-
-ignore-packages:
-  - 'actions/*'

@@ -1,4 +1,5 @@
 import type { DeckAspectRatio, DeckTheme, MikroSlideRecord } from "../../interfaces/index.js";
+import { hasFrontMatter } from "../../shared/index.js";
 import {
   createBlankSlide,
   createShapeElement,
@@ -6,7 +7,7 @@ import {
   defaultDeckTheme,
   MikroDeck,
 } from "../entities/index.js";
-import { MarkdownDeckService } from "./MarkdownDeckService.js";
+import { listStyleForBody, MarkdownDeckService } from "./MarkdownDeckService.js";
 
 type ParsedSection = {
   body: string[];
@@ -60,6 +61,7 @@ function parseOutline(markdown: string) {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   let deckTitle = "";
   const intro: string[] = [];
+  const introNotes: string[] = [];
   const sections: ParsedSection[] = [];
   let current: ParsedSection | null = null;
   let forceNewSlide = false;
@@ -127,7 +129,7 @@ function parseOutline(markdown: string) {
       } else {
         const note = noteText(line);
         if (note) {
-          intro.push(note);
+          introNotes.push(note);
         }
       }
       continue;
@@ -150,17 +152,23 @@ function parseOutline(markdown: string) {
   return {
     deckTitle: deckTitle || "Untitled Deck",
     intro,
+    introNotes,
     sections,
   };
 }
 
-function createTitleSlide(title: string, intro: string[], theme: DeckTheme): MikroSlideRecord {
-  const subtitle = intro.filter(Boolean).slice(0, 3).join("\n");
+function createTitleSlide(
+  title: string,
+  intro: string[],
+  introNotes: string[],
+  theme: DeckTheme,
+): MikroSlideRecord {
+  const subtitle = intro.filter(Boolean).join("\n");
   return createBlankSlide({
     title,
     layout: "title",
     background: theme.background,
-    speakerNotes: intro.slice(3).join("\n"),
+    speakerNotes: introNotes.join("\n"),
     elements: [
       createShapeElement({
         x: 10,
@@ -231,7 +239,7 @@ function createSectionSlide(section: ParsedSection, theme: DeckTheme): MikroSlid
         color: theme.text,
         fontSize: body.length > 170 ? 21 : 25,
         fontWeight: 430,
-        listStyle: "bullet",
+        listStyle: listStyleForBody(section.body),
       }),
     ],
   });
@@ -248,13 +256,9 @@ export class OutlineImportService {
 
     const parsed = parseOutline(markdown);
     const theme = options.theme ?? defaultDeckTheme;
-    const sections =
-      parsed.sections.length > 0
-        ? parsed.sections
-        : [{ title: parsed.deckTitle, body: parsed.intro, notes: [] }];
     const slides = [
-      createTitleSlide(options.title ?? parsed.deckTitle, parsed.intro, theme),
-      ...sections.map((section) => createSectionSlide(section, theme)),
+      createTitleSlide(options.title ?? parsed.deckTitle, parsed.intro, parsed.introNotes, theme),
+      ...parsed.sections.map((section) => createSectionSlide(section, theme)),
     ];
 
     return MikroDeck.create({
@@ -271,6 +275,6 @@ export class OutlineImportService {
 
   private looksLikeStructuredDeck(markdown: string) {
     const text = markdown.trim();
-    return /^---\s*[\s\S]*?\n---/m.test(text) || /\n-{3,}\n/.test(text);
+    return hasFrontMatter(text) || /\n-{3,}[ \t]*(?:\n|$)/.test(text);
   }
 }

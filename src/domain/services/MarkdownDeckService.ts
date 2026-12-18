@@ -6,6 +6,7 @@ import type {
   SlideLayoutKind,
   SlideTransition,
 } from "../../interfaces/index.js";
+import { hasFrontMatter } from "../../shared/index.js";
 import {
   createBlankSlide,
   createImageElement,
@@ -178,9 +179,10 @@ function readFrontMatter(markdown: string) {
 
   const closingIndex = lines.findIndex((line, index) => index > 0 && line.trim() === "---");
   if (closingIndex < 0) {
+    // Unclosed front matter: drop the opener so it cannot become a slide title.
     return {
       metadata: {},
-      markdown: normalized,
+      markdown: lines.slice(1).join("\n"),
     };
   }
 
@@ -191,9 +193,9 @@ function readFrontMatter(markdown: string) {
 }
 
 function splitSlideBlocks(markdown: string) {
-  if (/\n-{3,}\n/.test(markdown)) {
+  if (/\n-{3,}[ \t]*(?:\n|$)/.test(markdown)) {
     return markdown
-      .split(/\n-{3,}\n/g)
+      .split(/\n-{3,}[ \t]*(?:\n|$)/g)
       .map((block) => trimBlankLines(block.split("\n")))
       .filter((block) => block.length > 0);
   }
@@ -301,7 +303,7 @@ function extractHeading(lines: string[]) {
     };
   }
 
-  const firstTextIndex = lines.findIndex((line) => line.trim());
+  const firstTextIndex = lines.findIndex((line) => /[\p{L}\p{N}]/u.test(line.trim()));
   if (firstTextIndex >= 0) {
     return {
       title: cleanMarkdownText(lines[firstTextIndex]),
@@ -495,7 +497,7 @@ function createStatementSlide(slide: MarkdownSlide, theme: DeckTheme): MikroSlid
 }
 
 function createQuoteSlide(slide: MarkdownSlide, theme: DeckTheme): MikroSlideRecord {
-  const quote = slide.body.join("\n").replace(/^>\s?/, "") || slide.title;
+  const quote = slide.body.join("\n").replace(/^>\s?/gm, "") || slide.title;
   return createBlankSlide({
     title: slide.title,
     layout: "quote",
@@ -572,7 +574,7 @@ function createImageSlide(slide: MarkdownSlide, theme: DeckTheme): MikroSlideRec
   });
 }
 
-function listStyleForBody(lines: string[]) {
+export function listStyleForBody(lines: string[]) {
   const firstListLine = lines.find((line) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(line));
   if (!firstListLine) {
     return "none";
@@ -618,7 +620,7 @@ function createBulletSlide(slide: MarkdownSlide, theme: DeckTheme): MikroSlideRe
         color: theme.text,
         fontSize: body.length > 170 ? 21 : 25,
         fontWeight: 430,
-        listStyle: "bullet",
+        listStyle: listStyleForBody(slide.body),
       }),
     ],
   });
@@ -693,8 +695,6 @@ export class MarkdownDeckService {
 
   looksLikeMarkdownDeck(markdown: string) {
     const text = markdown.trim();
-    return (
-      /^---\s*[\s\S]*?\n---/m.test(text) || /^#{1,2}\s+.+/m.test(text) || /\n-{3,}\n/.test(text)
-    );
+    return hasFrontMatter(text) || /^#{1,2}\s+.+/m.test(text) || /\n-{3,}[ \t]*(?:\n|$)/.test(text);
   }
 }

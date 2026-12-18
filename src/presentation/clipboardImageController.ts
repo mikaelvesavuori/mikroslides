@@ -1,4 +1,9 @@
-import type { MikroDeckRecord, MikroSlideRecord, SlideElement } from "../index.js";
+import type {
+  MikroAssetRecord,
+  MikroDeckRecord,
+  MikroSlideRecord,
+  SlideElement,
+} from "../index.js";
 import { addImageElementToActiveSlide, pasteElementsIntoActiveSlide } from "./deckMutations.js";
 import {
   droppedImageFiles,
@@ -35,12 +40,51 @@ export type ClipboardImageControllerOptions = {
   getDeck: () => MikroDeckRecord | null;
   getSelectedElements: () => SlideElement[];
   getSlide: () => MikroSlideRecord | null;
+  loadAsset: (assetId: string) => Promise<MikroAssetRecord | null>;
   looksLikeOutline: (text: string) => boolean;
   showToast: (message: string) => void;
 };
 
 export function createClipboardImageController(options: ClipboardImageControllerOptions) {
   let clipboardElements: SlideElement[] = [];
+
+  async function materializeAssetElements(elements: SlideElement[], targetDeck: MikroDeckRecord) {
+    const materialized: SlideElement[] = [];
+    let failed = 0;
+
+    for (const element of elements) {
+      if (element.kind !== "image" || !element.src.startsWith("asset:")) {
+        materialized.push(element);
+        continue;
+      }
+
+      const assetId = element.src.slice("asset:".length);
+      try {
+        const asset = await options.loadAsset(assetId);
+        if (!asset) {
+          failed += 1;
+          continue;
+        }
+
+        if (asset.deckId === targetDeck.id) {
+          materialized.push(element);
+          continue;
+        }
+
+        // Cross-deck paste: copy the asset bytes into the target deck so the pasted
+        // element does not keep referencing (and leaking) the source deck's asset.
+        const copiedSrc = await options.createStoredImageAsset(
+          asset.data,
+          asset.originalName || "image",
+        );
+        materialized.push({ ...element, src: copiedSrc });
+      } catch {
+        failed += 1;
+      }
+    }
+
+    return { elements: materialized, failed };
+  }
 
   function addImageToSlide(
     src: string,
@@ -55,7 +99,7 @@ export function createClipboardImageController(options: ClipboardImageController
     options.commitDeckMutation(addImageElementToActiveSlide(deck, src, alt, geometry));
   }
 
-  return {
+  const controller = {
     addImageToSlide,
     copySelectedElements() {
       const selected = options.getSelectedElements();
@@ -73,7 +117,7 @@ export function createClipboardImageController(options: ClipboardImageController
         return;
       }
 
-      this.copySelectedElements();
+      controller.copySelectedElements();
       options.deleteSelectedElement();
     },
     async handlePaste(event: ClipboardEvent) {
@@ -93,7 +137,7 @@ export function createClipboardImageController(options: ClipboardImageController
 
       if (action.kind === "paste-elements") {
         event.preventDefault();
-        this.pasteElements();
+        await controller.pasteElements();
         return;
       }
 
@@ -194,13 +238,27 @@ export function createClipboardImageController(options: ClipboardImageController
       options.elements.imageFileInput.value = "";
       options.elements.imageDialog.close();
     },
-    pasteElements() {
+    async pasteElements() {
       const deck = options.getDeck();
       if (!deck || clipboardElements.length === 0) {
         return;
       }
 
-      options.commitDeckMutation(pasteElementsIntoActiveSlide(deck, clipboardElements));
+      const { elements, failed } = await materializeAssetElements(
+        clipboardElements.map((element) => structuredClone(element)),
+        deck,
+      );
+      if (elements.length === 0 && failed > 0) {
+        options.showToast("Could not paste: the referenced images are missing");
+        return;
+      }
+      if (failed > 0) {
+        options.showToast(`${failed} image${failed === 1 ? "" : "s"} could not be copied`);
+      }
+
+      options.commitDeckMutation(pasteElementsIntoActiveSlide(deck, elements));
     },
   };
+
+  return controller;
 }

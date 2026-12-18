@@ -46,13 +46,17 @@ export function createDeckStateController(options: DeckStateControllerOptions) {
     selectElements(selectionForSlide(selectedElementIds, slide.elements));
   }
 
-  function commitDeckChange(renderOptions: DeckStateRenderOptions = {}) {
+  function commitDeckChange(renderOptions: DeckStateRenderOptions = {}, skipPersist = false) {
     if (renderOptions.history !== false) {
       history.flush();
     }
-    void options.persistRecoveryDraft();
+    if (!skipPersist) {
+      void options.persistRecoveryDraft();
+    }
     options.renderAll(renderOptions);
-    options.scheduleAutosave();
+    if (!skipPersist) {
+      options.scheduleAutosave();
+    }
   }
 
   return {
@@ -65,8 +69,11 @@ export function createDeckStateController(options: DeckStateControllerOptions) {
       }
 
       if (renderOptions.history !== false) {
+        // Close any open coalesced batch so this discrete mutation gets its own entry.
+        history.flush();
         history.stage(activeDeck);
       }
+      const deckUnchanged = "deck" in result && activeDeck === result.deck;
       if ("deck" in result) {
         activeDeck = result.deck;
         if (result.selectedElementIds) {
@@ -75,8 +82,11 @@ export function createDeckStateController(options: DeckStateControllerOptions) {
       } else {
         activeDeck = result;
       }
-      commitDeckChange(renderOptions);
+      commitDeckChange(renderOptions, deckUnchanged);
       return true;
+    },
+    clearPendingHistorySnapshot() {
+      history.clearPending();
     },
     flushHistorySnapshot() {
       history.flush();
@@ -110,6 +120,7 @@ export function createDeckStateController(options: DeckStateControllerOptions) {
 
       activeDeck = next;
       syncSelectionToActiveSlide();
+      void options.persistRecoveryDraft();
       options.renderAll();
       options.scheduleAutosave();
     },
@@ -129,6 +140,7 @@ export function createDeckStateController(options: DeckStateControllerOptions) {
 
       activeDeck = previous;
       syncSelectionToActiveSlide();
+      void options.persistRecoveryDraft();
       options.renderAll();
       options.scheduleAutosave();
     },
