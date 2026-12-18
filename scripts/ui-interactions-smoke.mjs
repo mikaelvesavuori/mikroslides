@@ -71,15 +71,16 @@ async function assertTopBarIsFloatingWidth(page) {
     return {
       borderRadius: getComputedStyle(header).borderTopLeftRadius,
       left: headerRect.left,
+      clientWidth: document.documentElement.clientWidth,
       viewportWidth: window.innerWidth,
       width: headerRect.width,
     };
   });
 
-  if (metrics.width >= metrics.viewportWidth - 16) {
+  if (metrics.width >= metrics.clientWidth - 16) {
     throw new Error("Top bar still spans the full viewport width.");
   }
-  if (Math.abs(metrics.left - (metrics.viewportWidth - metrics.width) / 2) > 2) {
+  if (Math.abs(metrics.left - (metrics.clientWidth - metrics.width) / 2) > 2) {
     throw new Error("Top bar is not centered in the viewport.");
   }
   if (Number.parseFloat(metrics.borderRadius) < 6) {
